@@ -1,0 +1,23 @@
+name: plat-631-probe
+
+on:
+  pull_request:
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: plat-631-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  all-checks-passed:
+    name: all-checks-passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report the triggering event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: echo "event=${EVENT_NAME} ref=${REF}"
