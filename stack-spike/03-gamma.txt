@@ -1,1 +1,0 @@
-PLAT-626 stacked PR spike, layer 03-gamma
