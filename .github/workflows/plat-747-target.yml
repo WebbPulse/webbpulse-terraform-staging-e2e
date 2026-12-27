@@ -1,9 +1,0 @@
-name: PLAT-747 target (auto-merge, rev 2)
-on: workflow_dispatch
-permissions: {}
-jobs:
-  noop:
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - run: "true"
