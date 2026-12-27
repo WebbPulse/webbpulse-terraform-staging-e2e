@@ -1,0 +1,100 @@
+name: PLAT-747 probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: push, merge or auto
+        type: choice
+        options: [push, merge, auto, status]
+      pr:
+        description: Pull request number for merge, auto and status
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: plat-747-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      MODE: ${{ inputs.mode }}
+      PR: ${{ inputs.pr }}
+      AUTO_MERGE_MUTATION: >-
+        mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:MERGE}){pullRequest{number state autoMergeRequest{enabledAt mergeMethod enabledBy{login}}}}}
+    steps:
+      - name: Probe
+        run: |
+          set -uo pipefail
+          target='name: PLAT-747 target
+          on: workflow_dispatch
+          permissions: {}
+          jobs:
+            noop:
+              runs-on: ubuntu-latest
+              timeout-minutes: 1
+              steps:
+                - run: "true"
+          '
+          case "$MODE" in
+            push)
+              branch=tw/plat-747-probe-gt
+              base_sha="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+              git init -q w && cd w
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+              git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 "https://github.com/$REPO" main
+              git checkout -q -b "$branch" FETCH_HEAD
+              mkdir -p .github/workflows
+              printf '%s' "$target" > .github/workflows/plat-747-target.yml
+              git add -A
+              git commit -qm 'PLAT-747: probe a workflow-file push with GITHUB_TOKEN'
+              echo '=== git push of a workflow file with GITHUB_TOKEN'
+              git -c http.extraheader="AUTHORIZATION: basic $auth" push "https://github.com/$REPO" "HEAD:refs/heads/$branch" 2>&1
+              echo "git push exit: $?"
+              cd ..
+              echo '=== contents API PUT of a workflow file with GITHUB_TOKEN'
+              gh api -X POST "repos/$REPO/git/refs" -f ref="refs/heads/$branch-api" -f sha="$base_sha" --jq .ref 2>&1
+              gh api -X PUT "repos/$REPO/contents/.github/workflows/plat-747-target.yml" \
+                -f message='PLAT-747: probe a workflow-file write via the contents API' \
+                -f content="$(printf '%s' "$target" | base64 -w0)" -f branch="$branch-api" --jq .commit.sha 2>&1
+              echo "contents PUT exit: $?"
+              gh api -X DELETE "repos/$REPO/git/refs/heads/$branch-api" 2>&1
+              echo "cleanup delete exit: $?"
+              ;;
+            merge)
+              echo '=== REST PUT pulls/N/merge with GITHUB_TOKEN'
+              gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=merge 2>&1
+              echo "REST merge exit: $?"
+              echo '=== gh pr merge --merge with GITHUB_TOKEN'
+              gh pr merge "$PR" -R "$REPO" --merge 2>&1
+              echo "gh pr merge exit: $?"
+              ;;
+            auto)
+              for _ in $(seq 1 150); do
+                state="$(gh pr view "$PR" -R "$REPO" --json mergeStateStatus --jq .mergeStateStatus)"
+                echo "mergeStateStatus: $state"
+                [ "$state" = BLOCKED ] && break
+                sleep 2
+              done
+              node_id="$(gh api "repos/$REPO/pulls/$PR" --jq .node_id)"
+              echo '=== enablePullRequestAutoMerge with GITHUB_TOKEN'
+              gh api graphql -f query="$AUTO_MERGE_MUTATION" -f id="$node_id" 2>&1
+              echo "enable exit: $?"
+              gh pr view "$PR" -R "$REPO" --json mergeStateStatus,state,autoMergeRequest 2>&1
+              ;;
+            status)
+              gh pr view "$PR" -R "$REPO" --json state,mergeStateStatus,autoMergeRequest,mergeCommit,mergedBy,mergedAt 2>&1
+              ;;
+          esac
