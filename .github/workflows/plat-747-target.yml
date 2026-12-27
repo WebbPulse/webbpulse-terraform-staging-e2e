@@ -1,4 +1,4 @@
-name: PLAT-747 target
+name: PLAT-747 target (auto-merge, rev 2)
 on: workflow_dispatch
 permissions: {}
 jobs:
