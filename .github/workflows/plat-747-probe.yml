@@ -82,7 +82,12 @@ jobs:
               echo "gh pr merge exit: $?"
               ;;
             auto)
-              gh pr view "$PR" -R "$REPO" --json mergeStateStatus,mergeable,state 2>&1
+              for _ in $(seq 1 150); do
+                state="$(gh pr view "$PR" -R "$REPO" --json mergeStateStatus --jq .mergeStateStatus)"
+                echo "mergeStateStatus: $state"
+                [ "$state" = BLOCKED ] && break
+                sleep 2
+              done
               node_id="$(gh api "repos/$REPO/pulls/$PR" --jq .node_id)"
               echo '=== enablePullRequestAutoMerge with GITHUB_TOKEN'
               gh api graphql -f query="$AUTO_MERGE_MUTATION" -f id="$node_id" 2>&1
